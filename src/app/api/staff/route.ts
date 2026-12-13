@@ -2,12 +2,14 @@ import { NextRequest, NextResponse } from "next/server";
 import { sql, sqlOne } from "@/lib/db";
 import { requireRole } from "@/lib/auth";
 import { nextToken, staffBoard } from "@/lib/schedule";
+import { ensureSchema } from "@/lib/seed";
 
 export const dynamic = "force-dynamic";
 
 export async function GET() {
   const s = await requireRole(["STYLIST", "RECEPTION", "OWNER"]);
   if (!s) return NextResponse.json({ error: "Auth" }, { status: 401 });
+  await ensureSchema();
   const board = await staffBoard();
   if (!board) return NextResponse.json({ error: "No salon" }, { status: 400 });
   const filterPro = (rows: { professional_id?: string }[]) =>
@@ -20,10 +22,37 @@ export async function GET() {
   );
   const upcoming = filterPro((board.upcoming as unknown as { professional_id: string }[]) || []);
   const next = waiting_list[0] ?? null;
-  if (s.role === "STYLIST") {
-    for (const b of bookings as { customer_phone?: string }[]) delete b.customer_phone;
+  const salonRow = await sqlOne<{ remind_min: number }>(`select coalesce(remind_min,5)::int as remind_min from salons limit 1`);
+  const remindMin = salonRow?.remind_min ?? 5;
+  const inSvc = (bookings as { status: string; remaining_min?: number | null }[]).find((b) => b.status === "in_service");
+  const due = inSvc ? Number(inSvc.remaining_min ?? 0) : 0;
+  const nxt = next as { id?: string; token?: number; reminded_at?: string | null; customer_name?: string; walk_in_name?: string } | null;
+  if (nxt?.id && !nxt.reminded_at && due <= remindMin) {
+    const marked = await sql(
+      `update bookings set reminded_at=now() where id=$1 and reminded_at is null returning id`,
+      [nxt.id]
+    );
+    if (marked.length) {
+      const who = nxt.customer_name || nxt.walk_in_name || "Guest";
+      await sql(`insert into reminders (booking_id, message) values ($1,$2)`, [
+        nxt.id,
+        `Token #${nxt.token} ${who} is next`,
+      ]);
+    }
   }
-  return NextResponse.json({ ...board, bookings, waiting_list, upcoming, next, me: s });
+  const reminders = await sql(
+    `select id, message, created_at from reminders where created_at > now() - interval '1 day' order by created_at desc limit 8`
+  );
+  const me = await sqlOne<{ can_bill: boolean }>(`select can_bill from users where id=$1`, [s.id]);
+  return NextResponse.json({
+    ...board,
+    bookings,
+    waiting_list,
+    upcoming,
+    next,
+    me: { ...s, can_bill: s.role === "OWNER" || me?.can_bill === true },
+    reminders,
+  });
 }
 
 export async function POST(req: NextRequest) {
@@ -38,10 +67,18 @@ export async function POST(req: NextRequest) {
     service_ids?: string[];
     professional_id?: string;
     pay_method?: string;
+    tip?: number;
+    discount?: number;
     amount_paise?: number;
     chair_id?: string;
+    at?: string;
   };
   const now = new Date().toISOString();
+  const mayBill = async () => {
+    if (s.role === "OWNER") return true;
+    const u = await sqlOne<{ can_bill: boolean }>(`select can_bill from users where id=$1`, [s.id]);
+    return u?.can_bill === true;
+  };
 
   if (body.action === "walkin") {
     if (!["RECEPTION", "OWNER"].includes(s.role)) {
@@ -81,6 +118,57 @@ export async function POST(req: NextRequest) {
       );
     }
     return NextResponse.json({ ok: true, token, reference: ref });
+  }
+
+  if (body.action === "counter") {
+    if (!(await mayBill())) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+    const salon = await sqlOne<{ id: string }>("select id from salons limit 1");
+    const services = await sql<{
+      id: string;
+      name: string;
+      price_paise: number;
+      duration_min: number;
+      section_id: string | null;
+    }>(`select * from services where id = any($1::uuid[])`, [body.service_ids || []]);
+    if (!services.length) return NextResponse.json({ error: "Service" }, { status: 400 });
+    const duration = services.reduce((a, x) => a + x.duration_min, 0);
+    const total = services.reduce((a, x) => a + x.price_paise, 0);
+    const token = await nextToken(salon!.id);
+    const ref = `BL${Date.now().toString(36).toUpperCase()}`;
+    const at = body.at ? new Date(body.at).toISOString() : now;
+    const b = await sqlOne<{ id: string }>(
+      `insert into bookings (salon_id, walk_in_name, walk_in_phone, section_id, mode, status, token, reference, total_paise, duration_min, remaining_min, expected_start, completed_at)
+       values ($1,$2,$3,$4,'now','completed',$5,$6,$7,$8,0,$9,$9) returning id`,
+      [
+        salon!.id,
+        body.name || "Walk-in",
+        body.phone || null,
+        services[0]?.section_id ?? null,
+        token,
+        ref,
+        total,
+        duration,
+        at,
+      ]
+    );
+    for (const sv of services) {
+      await sql(
+        `insert into booking_items (booking_id, service_id, name, price_paise, duration_min) values ($1,$2,$3,$4,$5)`,
+        [b!.id, sv.id, sv.name, sv.price_paise, sv.duration_min]
+      );
+    }
+    const bill = await sqlOne<{ id: string }>(
+      `insert into bills (booking_id, salon_id, total_paise, pay_status, created_at) values ($1,$2,$3,'unpaid',$4) returning id`,
+      [b!.id, salon!.id, total, at]
+    );
+    for (const sv of services) {
+      await sql(`insert into bill_items (bill_id, name, price_paise) values ($1,$2,$3)`, [
+        bill!.id,
+        sv.name,
+        sv.price_paise,
+      ]);
+    }
+    return NextResponse.json({ ok: true, token, reference: ref, bill_id: bill!.id });
   }
 
   if (!body.booking_id) return NextResponse.json({ error: "Booking" }, { status: 400 });
@@ -148,26 +236,66 @@ export async function POST(req: NextRequest) {
   } else if (body.action === "noshow") {
     await sql(`update bookings set status='no_show' where id=$1`, [b.id]);
   } else if (body.action === "cancel") {
-    await sql(`update bookings set status='cancelled' where id=$1`, [b.id]);
+    const row = await sqlOne<{ status: string }>(
+      `update bookings set status='cancelled'
+       where id=$1 and status in ('waiting','confirmed','awaiting','checked_in','in_service')
+       returning status`,
+      [b.id]
+    );
+    if (!row) return NextResponse.json({ error: "Closed" }, { status: 400 });
+    if (b.professional_id) {
+      await sql(`update professionals set status='available' where id=$1 and status='in_service'`, [b.professional_id]);
+    }
+    if (b.chair_id) {
+      await sql(`update chairs set status='available' where id=$1 and status='in_service'`, [b.chair_id]);
+    }
   } else if (body.action === "remaining") {
     await sql(`update bookings set remaining_min=$2 where id=$1`, [
       b.id,
       body.remaining_min ?? 10,
     ]);
+  } else if (body.action === "bill_time" && body.at) {
+    if (!["RECEPTION", "OWNER", "STYLIST"].includes(s.role)) {
+      return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+    }
+    const at = new Date(body.at).toISOString();
+    await sql(`update bookings set completed_at=$2, expected_start=$2 where id=$1`, [b.id, at]);
+    await sql(`update bills set created_at=$2 where booking_id=$1`, [b.id, at]);
   } else if (body.action === "pay") {
-    const bill = await sqlOne<{ id: string }>(
-      `select id from bills where booking_id=$1 order by created_at desc limit 1`,
+    if (!(await mayBill())) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+    const bill = await sqlOne<{ id: string; total_paise: number }>(
+      `select id, total_paise from bills where booking_id=$1 order by created_at desc limit 1`,
       [b.id]
     );
     if (bill) {
+      const discount = Math.max(0, Math.round((body.discount || 0) * 100));
+      const tip = Math.max(0, Math.round((body.tip || 0) * 100));
+      const taxPct = await sqlOne<{ tax_pct: number }>(`select coalesce(tax_pct,0)::int as tax_pct from salons limit 1`);
+      const base = Math.max(0, b.total_paise - discount);
+      const tax = Math.round((base * (taxPct?.tax_pct || 0)) / 100);
+      const total = base + tax + tip;
       await sql(
-        `update bills set pay_status='paid', pay_method=$2 where id=$1`,
-        [bill.id, body.pay_method || "cash"]
+        `update bills set pay_status='paid', pay_method=$2, discount_paise=$3, tip_paise=$4, tax_paise=$5, total_paise=$6 where id=$1`,
+        [bill.id, body.pay_method || "cash", discount, tip, tax, total]
       );
-      await sql(
-        `insert into payments (bill_id, amount_paise, method) values ($1,$2,$3)`,
-        [bill.id, b.total_paise, body.pay_method || "cash"]
-      );
+      await sql(`insert into payments (bill_id, amount_paise, method) values ($1,$2,$3)`, [
+        bill.id,
+        total,
+        body.pay_method || "cash",
+      ]);
+    }
+  } else if (body.action === "refund") {
+    if (!(await mayBill())) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+    const bill = await sqlOne<{ id: string; total_paise: number }>(
+      `select id, total_paise from bills where booking_id=$1 and pay_status='paid' order by created_at desc limit 1`,
+      [b.id]
+    );
+    if (bill) {
+      await sql(`update bills set pay_status='refunded' where id=$1`, [bill.id]);
+      await sql(`insert into payments (bill_id, amount_paise, method) values ($1,$2,'refund')`, [
+        bill.id,
+        -bill.total_paise,
+      ]);
     }
   } else if (body.action === "reassign") {
     await sql(`update bookings set professional_id=$2 where id=$1`, [
@@ -180,6 +308,8 @@ export async function POST(req: NextRequest) {
     const pid = body.professional_id || s.professional_id;
     await sql(`update professionals set status='break' where id=$1`, [pid]);
     await sql(`update chairs set status='break' where professional_id=$1`, [pid]);
+  } else if (body.action === "remind") {
+    await sql(`update bookings set reminded_at=$2 where id=$1`, [b.id, now]);
   } else if (body.action === "hold") {
     await sql(`update bookings set hold=true, status='awaiting' where id=$1`, [b.id]);
   } else if (body.action === "end_break") {

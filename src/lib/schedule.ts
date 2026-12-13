@@ -243,12 +243,17 @@ export async function staffBoard() {
   const list = await sql(
     `select b.*, u.name as customer_name, u.phone as customer_phone,
             pr.name as pro_name, c.name as chair_name,
-            (select string_agg(bi.name, ', ') from booking_items bi where bi.booking_id = b.id) as services
+            bl.pay_status, bl.pay_method, bl.total_paise as bill_paise,
+            (select string_agg(distinct bi.name, ', ') from booking_items bi where bi.booking_id = b.id) as services
      from bookings b
      left join users u on u.id = b.customer_id
      left join professionals p on p.id = b.professional_id
      left join users pr on pr.id = p.user_id
      left join chairs c on c.id = b.chair_id
+     left join lateral (
+       select pay_status, pay_method, total_paise from bills
+       where booking_id = b.id order by created_at desc limit 1
+     ) bl on true
      where b.salon_id = $1
        and b.created_at::date = (now() at time zone 'Asia/Kolkata')::date
      order by b.token nulls last, b.created_at`,

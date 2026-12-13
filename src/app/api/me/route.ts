@@ -30,10 +30,11 @@ export async function POST(req: NextRequest) {
   if (!s) return NextResponse.json({ error: "Auth" }, { status: 401 });
   const body = (await req.json()) as { action: string; booking_id: string; start?: string };
   if (body.action === "cancel") {
-    await sql(
-      `update bookings set status='cancelled' where id=$1 and customer_id=$2 and status in ('waiting','confirmed','awaiting','checked_in')`,
+    const rows = await sql(
+      `update bookings set status='cancelled' where id=$1 and customer_id=$2 and status in ('waiting','confirmed','awaiting','checked_in') returning id`,
       [body.booking_id, s.id]
     );
+    if (!rows.length) return NextResponse.json({ error: "Closed" }, { status: 400 });
   } else if (body.action === "checkin") {
     await sql(
       `update bookings set status='checked_in', checked_in_at=now() where id=$1 and customer_id=$2`,

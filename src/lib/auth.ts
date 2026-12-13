@@ -64,16 +64,31 @@ export async function verifyPassword(password: string, stored: string) {
   return Buffer.from(bits).toString("base64") === hashB64;
 }
 
-export async function setSession(s: Session) {
+export function homeForRole(role: string) {
+  if (role === "OWNER") return "/owner";
+  if (role === "CUSTOMER") return "/me";
+  return "/staff";
+}
+
+export async function sessionToken(s: Session) {
   const payload = Buffer.from(JSON.stringify(s)).toString("base64url");
   const sig = await hmac(payload);
-  const jar = await cookies();
-  jar.set("salon_session", `${payload}.${sig}`, {
+  return `${payload}.${sig}`;
+}
+
+export function cookieOpts(secure: boolean) {
+  return {
     httpOnly: true,
-    sameSite: "lax",
+    sameSite: "lax" as const,
     path: "/",
     maxAge: 60 * 60 * 24 * 14,
-  });
+    secure,
+  };
+}
+
+export async function setSession(s: Session) {
+  const jar = await cookies();
+  jar.set("salon_session", await sessionToken(s), cookieOpts(false));
 }
 
 export async function clearSession() {

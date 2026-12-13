@@ -2,6 +2,23 @@ import { sql, sqlOne } from "./db";
 import { hashPassword } from "./auth";
 
 export async function ensureSchema() {
+  await sql(`alter table salons add column if not exists booking_paused boolean default false`);
+  await sql(`alter table salons add column if not exists tax_pct int default 0`);
+  await sql(`alter table salons add column if not exists remind_min int default 5`);
+  await sql(`alter table users add column if not exists can_bill boolean`);
+  await sql(`update users set can_bill = true where role in ('OWNER','RECEPTION') and can_bill is null`);
+  await sql(`update users set can_bill = false where role = 'STYLIST' and can_bill is null`);
+  await sql(`alter table bills add column if not exists tip_paise int default 0`);
+  await sql(`alter table bills add column if not exists discount_paise int default 0`);
+  await sql(`alter table bills add column if not exists tax_paise int default 0`);
+  await sql(`
+    create table if not exists reminders (
+      id uuid primary key default gen_random_uuid(),
+      booking_id uuid,
+      message text,
+      created_at timestamptz default now()
+    )`);
+  await sql(`alter table bookings add column if not exists reminded_at timestamptz`);
   await sql(`alter table bookings add column if not exists notes text`);
   await sql(`alter table bookings add column if not exists hold boolean default false`);
   await sql(`
