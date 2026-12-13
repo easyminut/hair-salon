@@ -5,10 +5,30 @@ import {
   earliestForServices,
   nextToken,
   salonState,
+  slotsFor,
   waitForPro,
 } from "@/lib/schedule";
 
 export const dynamic = "force-dynamic";
+
+export async function GET(req: NextRequest) {
+  const ids = req.nextUrl.searchParams.get("services")?.split(",").filter(Boolean) || [];
+  const pro = req.nextUrl.searchParams.get("pro") || "fastest";
+  if (!ids.length) return NextResponse.json({ wait: 0, slots: await slotsFor(30) });
+  const durRow = await sqlOne<{ s: number }>(
+    `select coalesce(sum(duration_min),0)::int as s from services where id = any($1::uuid[])`,
+    [ids]
+  );
+  const duration = durRow?.s ?? 30;
+  let wait = 0;
+  if (pro === "fastest" || pro === "any") {
+    const e = await earliestForServices(ids);
+    wait = e.best?.wait ?? 0;
+  } else {
+    wait = (await waitForPro(pro, duration)).wait;
+  }
+  return NextResponse.json({ wait, duration, slots: await slotsFor(duration) });
+}
 
 export async function POST(req: NextRequest) {
   const session = await getSession();
@@ -27,6 +47,17 @@ export async function POST(req: NextRequest) {
   if (body.mode === "now" && !st.clockOpen) {
     return NextResponse.json({ error: "Closed" }, { status: 409 });
   }
+  const hol = await sqlOne(
+    `select id from holidays where day = (now() at time zone 'Asia/Kolkata')::date limit 1`
+  );
+  if (hol) return NextResponse.json({ error: "Holiday" }, { status: 409 });
+  const active = await sqlOne<{ n: number }>(
+    `select count(*)::int as n from bookings where customer_id=$1 and status in ('waiting','checked_in','in_service','confirmed','awaiting')`,
+    [session.id]
+  );
+  if ((active?.n ?? 0) >= 2) {
+    return NextResponse.json({ error: "Active booking exists" }, { status: 409 });
+  }
   const services = await sql<{
     id: string;
     name: string;
@@ -36,6 +67,13 @@ export async function POST(req: NextRequest) {
   }>(`select * from services where id = any($1::uuid[])`, [body.service_ids]);
   if (!services.length) {
     return NextResponse.json({ error: "Services" }, { status: 400 });
+  }
+  const closed = await sqlOne<{ n: number }>(
+    `select count(*)::int as n from sections where id = any($1::uuid[]) and is_open=false`,
+    [services.map((x) => x.section_id).filter(Boolean)]
+  );
+  if ((closed?.n ?? 0) > 0) {
+    return NextResponse.json({ error: "Section closed" }, { status: 409 });
   }
   const duration = services.reduce((s, x) => s + x.duration_min, 0);
   const total = services.reduce((s, x) => s + x.price_paise, 0);
@@ -61,7 +99,7 @@ export async function POST(req: NextRequest) {
   const closeParts = st.salon.close_time.split(":");
   const close = new Date(start);
   close.setHours(Number(closeParts[0]), Number(closeParts[1]), 0, 0);
-  if (end > close && body.mode === "now") {
+  if (end > close) {
     return NextResponse.json({ error: "Closes before finish" }, { status: 409 });
   }
   const token = await nextToken(st.salon.id);

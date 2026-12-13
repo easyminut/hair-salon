@@ -1,9 +1,47 @@
 import { sql, sqlOne } from "./db";
 import { hashPassword } from "./auth";
 
+export async function ensureSchema() {
+  await sql(`alter table bookings add column if not exists notes text`);
+  await sql(`alter table bookings add column if not exists hold boolean default false`);
+  await sql(`
+    create table if not exists holidays (
+      id uuid primary key default gen_random_uuid(),
+      salon_id uuid,
+      day date not null,
+      reason text
+    )`);
+}
+
 export async function ensureSeed() {
+  await ensureSchema();
   const exists = await sqlOne("select id from salons limit 1");
-  if (exists) return;
+  if (exists) {
+    const sid = (exists as { id: string }).id;
+    let kids = await sqlOne<{ id: string }>("select id from sections where slug='kids' and salon_id=$1", [sid]);
+    let prem = await sqlOne<{ id: string }>("select id from sections where slug='premium' and salon_id=$1", [sid]);
+    if (!kids) {
+      kids = await sqlOne(
+        `insert into sections (salon_id, name, slug, sort) values ($1,'Kids','kids',4) returning id`,
+        [sid]
+      );
+      await sql(
+        `insert into services (salon_id, section_id, name, price_paise, duration_min, chair_type) values ($1,$2,'Kids cut',25000,25,'cut')`,
+        [sid, kids!.id]
+      );
+    }
+    if (!prem) {
+      prem = await sqlOne(
+        `insert into sections (salon_id, name, slug, sort) values ($1,'Premium','premium',5) returning id`,
+        [sid]
+      );
+      await sql(
+        `insert into services (salon_id, section_id, name, price_paise, duration_min, chair_type) values ($1,$2,'Keratin',250000,90,'style')`,
+        [sid, prem!.id]
+      );
+    }
+    return;
+  }
 
   const salon = await sqlOne<{ id: string }>(
     `insert into salons (name, open_time, close_time, status)

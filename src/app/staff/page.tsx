@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { Floor } from "@/components/Floor";
+import { Floor, type Chair } from "@/components/Floor";
 
 type Booking = {
   id: string;
@@ -16,17 +16,16 @@ type Booking = {
   remaining_min: number | null;
   total_paise: number;
   reference: string;
+  services?: string;
 };
 
 export default function StaffPage() {
   const [data, setData] = useState<Record<string, unknown> | null>(null);
   const [walk, setWalk] = useState({ name: "", phone: "", service_ids: [] as string[] });
   const [list, setList] = useState(false);
+  const [q, setQ] = useState("");
 
-  const load = () =>
-    fetch("/api/staff")
-      .then((r) => r.json())
-      .then(setData);
+  const load = () => fetch("/api/staff").then((r) => r.json()).then(setData);
 
   useEffect(() => {
     load();
@@ -35,87 +34,123 @@ export default function StaffPage() {
   }, []);
 
   const act = async (action: string, booking_id?: string, extra: Record<string, unknown> = {}) => {
-    await fetch("/api/staff", {
+    const r = await fetch("/api/staff", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ action, booking_id, ...extra }),
     });
+    const j = await r.json();
     load();
+    void j;
   };
 
   if (data && (data as { error?: string }).error) {
     return (
-      <p>
-        <Link href="/login?next=/staff">Login</Link>
-      </p>
+      <div className="glass mx-auto max-w-sm rounded-[28px] p-8 text-center">
+        <p className="display text-3xl">Staff</p>
+        <Link className="btn mt-5" href="/login?next=/staff">
+          Login
+        </Link>
+      </div>
     );
   }
-  if (!data) return <p>…</p>;
+  if (!data) return <div className="glass h-64 animate-pulse rounded-[28px]" />;
 
   const next = data.next as Booking | null;
-  const waiting = (data.waiting_list || []) as Booking[];
+  const waiting = ((data.waiting_list || []) as Booking[]).filter(
+    (b) =>
+      !q ||
+      String(b.token).includes(q) ||
+      (b.customer_name || b.walk_in_name || "").toLowerCase().includes(q.toLowerCase())
+  );
   const bookings = (data.bookings || []) as Booking[];
   const services = ((data.services || []) as { id: string; name: string }[]) || [];
-  const chairs = (data.chairs || []) as Parameters<typeof Floor>[0]["chairs"];
+  const chairs = (data.chairs || []) as Chair[];
   const salon = data.salon as { open: boolean; name: string };
 
   return (
-    <div className="space-y-4">
-      <div className="grid gap-3 md:grid-cols-3">
-        <div className="card3d p-4">
-          <p className="text-xs text-[var(--muted)]">Next</p>
-          <p className="text-4xl font-semibold">#{next?.token ?? "—"}</p>
-          <p className="text-sm">{next?.customer_name || next?.walk_in_name || ""}</p>
+    <div className="grid gap-5 lg:grid-cols-[.9fr_1.1fr]">
+      <div className="space-y-4">
+        <div className="glass rounded-[28px] p-6">
+          <p className="text-xs tracking-[0.2em] text-[var(--gold)] uppercase">Next</p>
+          <p className="display mt-1 text-7xl">#{next?.token ?? "—"}</p>
+          <p className="mt-2 text-[var(--muted)]">
+            {next?.customer_name || next?.walk_in_name || "—"} · {next?.pro_name || ""}
+          </p>
+          <p className="text-xs text-[var(--gold)]">{next?.services}</p>
         </div>
-        <div className="card3d p-4">
-          <p className="text-xs text-[var(--muted)]">Queue</p>
-          <p className="text-4xl font-semibold">{waiting.length}</p>
-          <p className="text-sm">{salon?.open ? "Open" : "Closed"}</p>
+        <div className="grid grid-cols-2 gap-3">
+          <div className="glass rounded-2xl p-4">
+            <p className="text-xs text-[var(--muted)]">Queue</p>
+            <p className="display text-4xl">{waiting.length}</p>
+          </div>
+          <div className="glass rounded-2xl p-4">
+            <p className="text-xs text-[var(--muted)]">{salon?.open ? "Open" : "Closed"}</p>
+            <p className="display text-4xl">{String(data.in_service)}</p>
+          </div>
         </div>
-        <div className="card3d p-4">
-          <p className="text-xs text-[var(--muted)]">In service</p>
-          <p className="text-4xl font-semibold">{String(data.in_service)}</p>
+        <div className="glass rounded-[28px] p-4">
+          <p className="mb-3 text-sm text-[var(--muted)]">Waiting</p>
+          <input className="field mb-3" placeholder="Token / name" value={q} onChange={(e) => setQ(e.target.value)} />
+          <div className="space-y-2">
+            {waiting.map((b) => (
+              <div key={b.id} className="flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-black/25 px-3 py-3">
+                <div>
+                  <p className="font-semibold">#{b.token}</p>
+                  <p className="text-xs text-[var(--muted)]">
+                    {b.customer_name || b.walk_in_name} · {b.pro_name || "Any"} · {b.services}
+                  </p>
+                </div>
+                <div className="flex gap-1">
+                  <button className="btn h-9 min-h-0 px-3 text-xs" onClick={() => act("start", b.id)}>
+                    Start
+                  </button>
+                  <button className="btn ghost h-9 min-h-0 px-3 text-xs" onClick={() => act("checkin", b.id)}>
+                    In
+                  </button>
+                  <button className="btn ghost h-9 min-h-0 px-3 text-xs" onClick={() => act("hold", b.id)}>
+                    Hold
+                  </button>
+                  <button className="btn ghost h-9 min-h-0 px-3 text-xs" onClick={() => act("noshow", b.id)}>
+                    No-show
+                  </button>
+                </div>
+              </div>
+            ))}
+            {!waiting.length && <p className="text-sm text-[var(--muted)]">—</p>}
+          </div>
         </div>
-      </div>
-
-      <div className="card3d p-4">
-        <h2 className="mb-2 font-semibold">Waiting</h2>
-        <div className="space-y-2">
-          {waiting.map((b) => (
-            <div key={b.id} className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--line)] px-3 py-2 text-sm">
+        <div className="glass rounded-[28px] p-4">
+          <p className="mb-3 text-sm text-[var(--muted)]">Later</p>
+          {((data.upcoming || []) as Booking[]).map((b) => (
+            <p key={b.id} className="flex justify-between py-1 text-sm">
               <span>
-                #{b.token} {b.customer_name || b.walk_in_name} · {b.pro_name || "Any"}
+                #{b.token} {b.customer_name || b.walk_in_name}
               </span>
-              <span className="flex flex-wrap gap-1">
-                <button className="btn" onClick={() => act("start", b.id)}>
-                  Start
-                </button>
-                <button className="btn ghost" onClick={() => act("checkin", b.id)}>
-                  Check in
-                </button>
-                <button className="btn ghost" onClick={() => act("noshow", b.id)}>
-                  No-show
-                </button>
-              </span>
-            </div>
+              <span className="text-[var(--muted)]">{b.services}</span>
+            </p>
           ))}
-          {!waiting.length && <p className="text-sm text-[var(--muted)]">Empty</p>}
         </div>
+        <button className="btn ghost w-full" onClick={() => act("break")}>
+          Break
+        </button>
+        <button className="btn ghost w-full" onClick={() => act("end_break")}>
+          End break
+        </button>
       </div>
 
-      <div className="card3d p-4">
-        <div className="mb-2 flex justify-between">
-          <h2 className="font-semibold">Floor</h2>
-          <button className="text-xs underline" onClick={() => setList(!list)}>
+      <div className="space-y-4">
+        <div className="flex justify-end">
+          <button className="text-xs text-[var(--muted)]" onClick={() => setList(!list)}>
             {list ? "3D" : "List"}
           </button>
         </div>
         {list ? (
-          <ul className="text-sm">
+          <ul className="glass rounded-[28px] p-4 text-sm">
             {chairs.map((c) => (
-              <li key={c.id} className="flex justify-between py-1">
+              <li key={c.id} className="flex justify-between py-2">
                 <span>{c.name}</span>
-                <span>
+                <span className="text-[var(--muted)]">
                   {c.status} · {c.wait_min}m
                 </span>
               </li>
@@ -124,67 +159,76 @@ export default function StaffPage() {
         ) : (
           <Floor chairs={chairs} />
         )}
-      </div>
 
-      <div className="card3d space-y-2 p-4">
-        <h2 className="font-semibold">Walk-in</h2>
-        <input className="w-full rounded-xl border border-[var(--line)] p-2" placeholder="Name" value={walk.name} onChange={(e) => setWalk({ ...walk, name: e.target.value })} />
-        <input className="w-full rounded-xl border border-[var(--line)] p-2" placeholder="Mobile" value={walk.phone} onChange={(e) => setWalk({ ...walk, phone: e.target.value })} />
-        <div className="flex flex-wrap gap-2">
-          {services.map((s) => (
-            <label key={s.id} className="text-sm">
-              <input
-                type="checkbox"
-                onChange={(e) =>
-                  setWalk((w) => ({
-                    ...w,
-                    service_ids: e.target.checked
-                      ? [...w.service_ids, s.id]
-                      : w.service_ids.filter((id) => id !== s.id),
-                  }))
-                }
-              />{" "}
-              {s.name}
-            </label>
+        <div className="glass space-y-3 rounded-[28px] p-4">
+          <p className="text-sm text-[var(--muted)]">Walk-in</p>
+          <div className="grid gap-2 sm:grid-cols-2">
+            <input className="field" placeholder="Name" value={walk.name} onChange={(e) => setWalk({ ...walk, name: e.target.value })} />
+            <input className="field" placeholder="Mobile" value={walk.phone} onChange={(e) => setWalk({ ...walk, phone: e.target.value })} />
+          </div>
+          <div className="flex flex-wrap gap-2">
+            {services.map((s) => {
+              const on = walk.service_ids.includes(s.id);
+              return (
+                <button
+                  key={s.id}
+                  type="button"
+                  className={`btn h-9 min-h-0 px-3 text-xs ${on ? "" : "ghost"}`}
+                  onClick={() =>
+                    setWalk((w) => ({
+                      ...w,
+                      service_ids: on ? w.service_ids.filter((id) => id !== s.id) : [...w.service_ids, s.id],
+                    }))
+                  }
+                >
+                  {s.name}
+                </button>
+              );
+            })}
+          </div>
+          <button className="btn" onClick={() => act("walkin", undefined, walk)}>
+            Add
+          </button>
+        </div>
+
+        <div className="glass rounded-[28px] p-4">
+          <p className="mb-2 text-sm text-[var(--muted)]">Today</p>
+          {bookings.map((b) => (
+            <div key={b.id} className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--line)] py-3 text-sm last:border-0">
+              <span>
+                #{b.token} · {b.status} · ₹{b.total_paise / 100}
+              </span>
+              <span className="flex gap-1">
+                {b.status === "in_service" && (
+                  <>
+                    <button className="btn ghost h-9 min-h-0 px-3 text-xs" onClick={() => act("remaining", b.id, { remaining_min: 10 })}>
+                      +10m
+                    </button>
+                    <button className="btn h-9 min-h-0 px-3 text-xs" onClick={() => act("complete", b.id)}>
+                      Done
+                    </button>
+                  </>
+                )}
+                {b.status === "completed" && (
+                  <>
+                    <button className="btn ghost h-9 min-h-0 px-3 text-xs" onClick={() => act("pay", b.id, { pay_method: "cash" })}>
+                      Cash
+                    </button>
+                    <button className="btn ghost h-9 min-h-0 px-3 text-xs" onClick={() => act("pay", b.id, { pay_method: "upi" })}>
+                      UPI
+                    </button>
+                    <button className="btn ghost h-9 min-h-0 px-3 text-xs" onClick={() => act("pay", b.id, { pay_method: "card" })}>
+                      Card
+                    </button>
+                  </>
+                )}
+                <Link className="btn ghost h-9 min-h-0 px-3 text-xs" href={`/bill/${b.id}`}>
+                  Bill
+                </Link>
+              </span>
+            </div>
           ))}
         </div>
-        <button
-          className="btn"
-          onClick={() => act("walkin", undefined, walk)}
-        >
-          Add
-        </button>
-      </div>
-
-      <div className="card3d p-4">
-        <h2 className="mb-2 font-semibold">Today</h2>
-        {bookings.map((b) => (
-          <div key={b.id} className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--line)] py-2 text-sm">
-            <span>
-              #{b.token} {b.status} ₹{b.total_paise / 100}
-            </span>
-            <span className="flex gap-1">
-              {b.status === "in_service" && (
-                <>
-                  <button className="btn ghost" onClick={() => act("remaining", b.id, { remaining_min: 10 })}>
-                    +10m
-                  </button>
-                  <button className="btn" onClick={() => act("complete", b.id)}>
-                    Done
-                  </button>
-                </>
-              )}
-              {b.status === "completed" && (
-                <button className="btn ghost" onClick={() => act("pay", b.id, { pay_method: "upi" })}>
-                  UPI
-                </button>
-              )}
-              <Link className="btn ghost" href={`/bill/${b.id}`}>
-                Bill
-              </Link>
-            </span>
-          </div>
-        ))}
       </div>
     </div>
   );

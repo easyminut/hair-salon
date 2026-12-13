@@ -9,13 +9,21 @@ export async function GET() {
   const s = await requireRole(["STYLIST", "RECEPTION", "OWNER"]);
   if (!s) return NextResponse.json({ error: "Auth" }, { status: 401 });
   const board = await staffBoard();
-  if (s.role === "STYLIST" && board && s.professional_id) {
-    const bookings = (board.bookings as { professional_id: string }[]).filter(
-      (b) => b.professional_id === s.professional_id
-    );
-    return NextResponse.json({ ...board, bookings, me: s });
+  if (!board) return NextResponse.json({ error: "No salon" }, { status: 400 });
+  const filterPro = (rows: { professional_id?: string }[]) =>
+    s.role === "STYLIST" && s.professional_id
+      ? rows.filter((b) => b.professional_id === s.professional_id)
+      : rows;
+  const bookings = filterPro((board.bookings as unknown as { professional_id: string }[]) || []);
+  const waiting_list = filterPro(
+    (board.waiting_list as unknown as { professional_id: string }[]) || []
+  );
+  const upcoming = filterPro((board.upcoming as unknown as { professional_id: string }[]) || []);
+  const next = waiting_list[0] ?? null;
+  if (s.role === "STYLIST") {
+    for (const b of bookings as { customer_phone?: string }[]) delete b.customer_phone;
   }
-  return NextResponse.json({ ...board, me: s });
+  return NextResponse.json({ ...board, bookings, waiting_list, upcoming, next, me: s });
 }
 
 export async function POST(req: NextRequest) {
@@ -100,6 +108,11 @@ export async function POST(req: NextRequest) {
       await sql(`update chairs set status='in_service' where id=$1`, [b.chair_id]);
     }
   } else if (body.action === "complete") {
+    const existing = await sqlOne<{ id: string }>(
+      `select id from bills where booking_id=$1 limit 1`,
+      [b.id]
+    );
+    if (existing) return NextResponse.json({ ok: true, bill_id: existing.id });
     await sql(
       `update bookings set status='completed', completed_at=$2, remaining_min=0 where id=$1`,
       [b.id, now]
@@ -163,6 +176,16 @@ export async function POST(req: NextRequest) {
     ]);
   } else if (body.action === "chair") {
     await sql(`update bookings set chair_id=$2 where id=$1`, [b.id, body.chair_id]);
+  } else if (body.action === "break") {
+    const pid = body.professional_id || s.professional_id;
+    await sql(`update professionals set status='break' where id=$1`, [pid]);
+    await sql(`update chairs set status='break' where professional_id=$1`, [pid]);
+  } else if (body.action === "hold") {
+    await sql(`update bookings set hold=true, status='awaiting' where id=$1`, [b.id]);
+  } else if (body.action === "end_break") {
+    const pid = body.professional_id || s.professional_id;
+    await sql(`update professionals set status='available' where id=$1`, [pid]);
+    await sql(`update chairs set status='available' where professional_id=$1`, [pid]);
   } else {
     return NextResponse.json({ error: "Unknown" }, { status: 400 });
   }

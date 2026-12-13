@@ -8,8 +8,16 @@ export default function MePage() {
   useEffect(() => {
     fetch("/api/me").then((r) => r.json()).then(setData);
   }, []);
-  if (data && (data as { error?: string }).error) return <Link href="/login?next=/me">Login</Link>;
-  if (!data) return <p>…</p>;
+  if (data && (data as { error?: string }).error) {
+    return (
+      <div className="glass mx-auto max-w-sm rounded-[28px] p-8 text-center">
+        <Link className="btn" href="/login?next=/me">
+          Login
+        </Link>
+      </div>
+    );
+  }
+  if (!data) return <div className="glass h-40 animate-pulse rounded-[28px]" />;
   const bookings = (data.bookings || []) as {
     id: string;
     token: number;
@@ -22,9 +30,9 @@ export default function MePage() {
   const user = data.user as { name: string };
 
   return (
-    <div className="space-y-4">
-      <div className="flex items-center justify-between">
-        <h1 className="text-xl font-semibold">{user.name}</h1>
+    <div className="space-y-5">
+      <div className="flex items-end justify-between">
+        <h1 className="display text-5xl">{user.name}</h1>
         <button
           className="btn ghost"
           onClick={async () => {
@@ -35,25 +43,29 @@ export default function MePage() {
           Logout
         </button>
       </div>
-      <div className="card3d p-4">
-        <h2 className="mb-2 font-semibold">Bookings</h2>
-        {bookings.map((b) => (
-          <p key={b.id} className="flex justify-between text-sm">
-            <Link href={`/track/${b.reference}`}>
-              #{b.token} {b.status} {b.pro_name}
+      <div className="grid gap-5 md:grid-cols-2">
+        <div className="glass rounded-[28px] p-5">
+          <p className="mb-3 text-sm text-[var(--muted)]">Bookings</p>
+          {bookings.map((b) => (
+            <Link key={b.id} href={`/track/${b.reference}`} className="flex justify-between py-2 text-sm">
+              <span>
+                #{b.token} · {b.status}
+              </span>
+              <span>₹{b.total_paise / 100}</span>
             </Link>
-            <span>₹{b.total_paise / 100}</span>
-          </p>
-        ))}
-      </div>
-      <div className="card3d p-4">
-        <h2 className="mb-2 font-semibold">Bills</h2>
-        {bills.map((b) => (
-          <p key={b.id} className="flex justify-between text-sm">
-            <Link href={`/bill/${b.booking_id}`}>{b.pay_status}</Link>
-            <span>₹{b.total_paise / 100}</span>
-          </p>
-        ))}
+          ))}
+          {!bookings.length && <p className="text-[var(--muted)]">—</p>}
+        </div>
+        <div className="glass rounded-[28px] p-5">
+          <p className="mb-3 text-sm text-[var(--muted)]">Bills</p>
+          {bills.map((b) => (
+            <Link key={b.id} href={`/bill/${b.booking_id}`} className="flex justify-between py-2 text-sm">
+              <span>{b.pay_status}</span>
+              <span>₹{b.total_paise / 100}</span>
+            </Link>
+          ))}
+          {!bills.length && <p className="text-[var(--muted)]">—</p>}
+        </div>
       </div>
     </div>
   );

@@ -29,12 +29,19 @@ export async function GET() {
      where bl.created_at::date = (now() at time zone 'Asia/Kolkata')::date
      group by bi.name`
   );
+  const bills = await sql(
+    `select bl.id, bl.total_paise, bl.pay_status, bl.pay_method, b.token, b.reference, b.id as booking_id
+     from bills bl join bookings b on b.id = bl.booking_id
+     where bl.created_at::date = (now() at time zone 'Asia/Kolkata')::date
+     order by bl.created_at desc`
+  );
   return NextResponse.json({
     salon,
     today_revenue: revenue?.n ?? 0,
     unpaid: unpaid?.n ?? 0,
     by_pro: byPro,
     by_service: byService,
+    bills,
   });
 }
 
@@ -92,6 +99,12 @@ export async function POST(req: NextRequest) {
         body.duration || 30,
       ]
     );
+  } else if (body.action === "holiday") {
+    const salon = await sqlOne<{ id: string }>("select id from salons limit 1");
+    await sql(`insert into holidays (salon_id, day, reason) values ($1, (now() at time zone 'Asia/Kolkata')::date, $2)`, [
+      salon!.id,
+      body.reason || "Holiday",
+    ]);
   } else if (body.action === "pro_status") {
     await sql(`update professionals set status=$2 where id=$1`, [
       body.professional_id,
@@ -100,9 +113,5 @@ export async function POST(req: NextRequest) {
   } else {
     return NextResponse.json({ error: "Unknown" }, { status: 400 });
   }
-  await sql(
-    `insert into audit_logs (salon_id, user_id, action, detail) values ((select id from salons limit 1), $1, $2, $3)`,
-    [s.id, body.action, JSON.stringify(body)]
-  );
   return NextResponse.json({ ok: true });
 }

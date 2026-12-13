@@ -94,9 +94,8 @@ export async function waitForPro(
     cursor = addMin(cursor, dur + 5);
     ahead += 1;
   }
-  const wait = Math.max(0, Math.round((cursor.getTime() - now.getTime()) / 60000));
-  const start = cursor;
-  void extraMin;
+  const start = extraMin ? addMin(cursor, 0) : cursor;
+  const wait = Math.max(0, Math.round((start.getTime() - now.getTime()) / 60000));
   return { wait, ahead, start };
 }
 
@@ -105,6 +104,7 @@ export async function earliestForServices(serviceIds: string[]) {
     `select p.id, p.user_id
      from professionals p
      where p.status in ('available','in_service','reserved')
+       and p.status <> 'break'
        and (
          select count(*) from professional_services ps
          where ps.professional_id = p.id and ps.service_id = any($1::uuid[])
@@ -125,6 +125,27 @@ export async function earliestForServices(serviceIds: string[]) {
     }
   }
   return { best, duration: extra, qualified: pros.length };
+}
+
+export async function slotsFor(durationMin: number) {
+  const st = await salonState();
+  if (!st) return [];
+  const hol = await sqlOne(
+    `select id from holidays where day = (now() at time zone 'Asia/Kolkata')::date limit 1`
+  );
+  if (hol) return [];
+  const out: string[] = [];
+  const [oh, om] = st.salon.open_time.split(":").map(Number);
+  const [ch, cm] = st.salon.close_time.split(":").map(Number);
+  const { date } = todayRange();
+  let t = new Date(`${date}T${String(oh).padStart(2, "0")}:${String(om).padStart(2, "0")}:00+05:30`);
+  const close = new Date(`${date}T${String(ch).padStart(2, "0")}:${String(cm).padStart(2, "0")}:00+05:30`);
+  const now = st.now;
+  while (t.getTime() + durationMin * 60000 <= close.getTime()) {
+    if (t > now) out.push(t.toISOString());
+    t = addMin(t, 30);
+  }
+  return out.slice(0, 24);
 }
 
 export async function nextToken(salonId: string) {
@@ -221,7 +242,8 @@ export async function staffBoard() {
   if (!snap) return null;
   const list = await sql(
     `select b.*, u.name as customer_name, u.phone as customer_phone,
-            pr.name as pro_name, c.name as chair_name
+            pr.name as pro_name, c.name as chair_name,
+            (select string_agg(bi.name, ', ') from booking_items bi where bi.booking_id = b.id) as services
      from bookings b
      left join users u on u.id = b.customer_id
      left join professionals p on p.id = b.professional_id
@@ -232,9 +254,13 @@ export async function staffBoard() {
      order by b.token nulls last, b.created_at`,
     [snap.salon.id]
   );
-  const waiting = (list as { status: string }[]).filter((b) =>
-    ["waiting", "checked_in", "confirmed", "awaiting"].includes(b.status)
+  const waiting = (list as { status: string; mode: string }[]).filter((b) =>
+    ["waiting", "checked_in", "awaiting"].includes(b.status) ||
+    (b.status === "confirmed" && b.mode === "now")
+  );
+  const upcoming = (list as { status: string; mode: string }[]).filter(
+    (b) => b.mode === "later" && ["confirmed", "awaiting"].includes(b.status)
   );
   const next = waiting[0] ?? null;
-  return { ...snap, bookings: list, waiting_list: waiting, next };
+  return { ...snap, bookings: list, waiting_list: waiting, upcoming, next };
 }

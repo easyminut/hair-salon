@@ -8,36 +8,35 @@ export default function BillPage() {
   const [data, setData] = useState<Record<string, unknown> | null>(null);
 
   useEffect(() => {
-    fetch("/api/staff")
+    fetch(`/api/bills/${id}`)
       .then((r) => r.json())
-      .then(async (board) => {
-        const b = (board.bookings || []).find((x: { id: string }) => x.id === id);
-        const itemsRes = await fetch(`/api/track/${b?.reference || id}`);
-        const t = await itemsRes.json();
-        setData({ b, t });
-      });
+      .then(setData);
   }, [id]);
 
-  const b = data?.b as {
+  const bill = data?.bill as {
     token: number;
     customer_name?: string;
     walk_in_name?: string;
     pro_name: string;
     total_paise: number;
     reference: string;
-    status: string;
+    pay_status: string;
+    pay_method: string | null;
   };
-  const items = ((data?.t as { items?: { name: string; price_paise: number }[] })?.items || []);
+  const items = (data?.items || []) as { name: string; price_paise: number }[];
 
-  if (!b) return <p>…</p>;
+  if (data?.error) return <p className="text-[var(--bad)]">Login</p>;
+  if (!bill) return <div className="glass h-40 animate-pulse rounded-[28px]" />;
 
   return (
-    <div className="card3d mx-auto max-w-md p-6 print:shadow-none">
-      <h1 className="text-center text-xl font-semibold">Lumen Salon</h1>
-      <p className="text-center text-sm">#{b.token} · {b.reference}</p>
-      <p className="mt-4">{b.customer_name || b.walk_in_name}</p>
-      <p className="text-sm">{b.pro_name}</p>
-      <ul className="mt-4 space-y-1 text-sm">
+    <div className="glass mx-auto max-w-md rounded-[28px] p-8">
+      <h1 className="display text-center text-4xl">Lumen</h1>
+      <p className="mt-1 text-center text-sm text-[var(--muted)]">
+        #{bill.token} · {bill.reference}
+      </p>
+      <p className="mt-6">{bill.customer_name || bill.walk_in_name}</p>
+      <p className="text-sm text-[var(--muted)]">{bill.pro_name}</p>
+      <ul className="mt-4 space-y-2 text-sm">
         {items.map((i) => (
           <li key={i.name} className="flex justify-between">
             <span>{i.name}</span>
@@ -45,11 +44,15 @@ export default function BillPage() {
           </li>
         ))}
       </ul>
-      <p className="mt-4 flex justify-between text-lg font-semibold">
+      <p className="display mt-6 flex justify-between text-3xl">
         <span>Total</span>
-        <span>₹{b.total_paise / 100}</span>
+        <span>₹{bill.total_paise / 100}</span>
       </p>
-      <button className="btn mt-4 w-full" onClick={() => window.print()}>
+      <p className="mt-2 text-sm text-[var(--gold)]">
+        {bill.pay_status}
+        {bill.pay_method ? ` · ${bill.pay_method}` : ""}
+      </p>
+      <button className="btn mt-6 w-full" onClick={() => window.print()}>
         Print
       </button>
     </div>

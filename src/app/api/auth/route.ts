@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { sql, sqlOne } from "@/lib/db";
+import { sqlOne } from "@/lib/db";
 import {
   clearSession,
   getSession,

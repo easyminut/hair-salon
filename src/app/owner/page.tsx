@@ -25,62 +25,115 @@ export default function OwnerPage() {
   };
 
   if (data && (data as { error?: string }).error) {
-    return <Link href="/login?next=/owner">Login</Link>;
+    return (
+      <div className="glass mx-auto max-w-sm rounded-[28px] p-8 text-center">
+        <Link className="btn" href="/login?next=/owner">
+          Login
+        </Link>
+      </div>
+    );
   }
-  if (!data) return <p>…</p>;
+  if (!data) return <div className="glass h-48 animate-pulse rounded-[28px]" />;
 
   const byPro = (data.by_pro || []) as { name: string; revenue: number; visits: number }[];
-  const url =
-    typeof window !== "undefined" ? window.location.origin : "http://localhost:3000";
+  const url = typeof window !== "undefined" ? `${window.location.origin}/book?src=qr` : "";
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-5">
+      <div className="flex items-end justify-between">
+        <h1 className="display text-5xl">Owner</h1>
+        <div className="flex gap-2">
+          <Link className="btn ghost" href="/qr">
+            QR poster
+          </Link>
+          <button
+            className="btn"
+            onClick={() => {
+              const rows = (data.bills || []) as { token: number; pay_status: string; total_paise: number }[];
+              const csv = ["token,status,inr", ...rows.map((b) => `${b.token},${b.pay_status},${b.total_paise / 100}`)].join("\n");
+              const a = document.createElement("a");
+              a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv" }));
+              a.download = "bills.csv";
+              a.click();
+            }}
+          >
+            CSV
+          </button>
+        </div>
+      </div>
       <div className="grid gap-3 md:grid-cols-3">
-        <div className="card3d p-4">
-          <p className="text-xs">Today</p>
-          <p className="text-3xl font-semibold">₹{Number(data.today_revenue) / 100}</p>
+        <div className="glass rounded-3xl p-5">
+          <p className="text-xs text-[var(--muted)]">Today</p>
+          <p className="display text-4xl">₹{Number(data.today_revenue) / 100}</p>
         </div>
-        <div className="card3d p-4">
-          <p className="text-xs">Unpaid</p>
-          <p className="text-3xl font-semibold">₹{Number(data.unpaid) / 100}</p>
+        <div className="glass rounded-3xl p-5">
+          <p className="text-xs text-[var(--muted)]">Unpaid</p>
+          <p className="display text-4xl">₹{Number(data.unpaid) / 100}</p>
         </div>
-        <div className="card3d p-4">
-          <p className="text-xs">Wait</p>
-          <p className="text-3xl font-semibold">{String(pub?.min_wait ?? "—")}m</p>
+        <div className="glass rounded-3xl p-5">
+          <p className="text-xs text-[var(--muted)]">Wait</p>
+          <p className="display text-4xl">{String(pub?.min_wait ?? "—")}m</p>
         </div>
       </div>
-      <div className="card3d flex flex-wrap gap-2 p-4">
-        <button className="btn" onClick={() => act("open")}>Open now</button>
-        <button className="btn ghost" onClick={() => act("close")}>Close now</button>
-        <button className="btn ghost" onClick={() => act("pause")}>Pause</button>
-        <button className="btn ghost" onClick={() => act("resume")}>Resume</button>
-        <button className="btn ghost" onClick={() => act("close_early", { close_time: "18:00" })}>Close 18:00</button>
-        <button className="btn ghost" onClick={() => act("extend", { close_time: "22:00" })}>Extend 22:00</button>
-        <button className="btn ghost" onClick={() => act("emergency", { reason: "Emergency" })}>Emergency</button>
-      </div>
-      <div className="card3d p-4">
-        <h2 className="mb-2 font-semibold">Staff today</h2>
-        {byPro.map((p) => (
-          <p key={p.name} className="flex justify-between text-sm">
-            <span>{p.name}</span>
-            <span>
-              {p.visits} · ₹{p.revenue / 100}
-            </span>
-          </p>
+      <div className="glass flex flex-wrap gap-2 rounded-3xl p-4">
+        {[
+          ["open", "Open"],
+          ["close", "Close"],
+          ["pause", "Pause"],
+          ["resume", "Resume"],
+        ].map(([a, l]) => (
+          <button key={a} className="btn ghost" onClick={() => act(a)}>
+            {l}
+          </button>
         ))}
+        <button className="btn ghost" onClick={() => act("close_early", { close_time: "18:00" })}>
+          Close 18:00
+        </button>
+        <button className="btn ghost" onClick={() => act("extend", { close_time: "22:00" })}>
+          Extend 22:00
+        </button>
+        <button className="btn ghost" onClick={() => act("holiday", { reason: "Holiday" })}>
+          Holiday today
+        </button>
       </div>
-      <div className="card3d p-4 text-center">
-        <h2 className="mb-2 font-semibold">QR</h2>
-        {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img
-          alt="QR"
-          className="mx-auto"
-          width={220}
-          height={220}
-          src={`https://api.qrserver.com/v1/create-qr-code/?size=220x220&data=${encodeURIComponent(url)}`}
-        />
-        <p className="mt-2 text-sm">{url}</p>
-        <p className="text-xs text-[var(--muted)]">Scan to wait / book</p>
+      <div className="grid gap-5 md:grid-cols-2">
+        <div className="glass rounded-3xl p-5">
+          <p className="mb-3 text-sm text-[var(--muted)]">Staff</p>
+          {byPro.map((p) => (
+            <p key={p.name} className="flex justify-between py-2 text-sm">
+              <span>{p.name}</span>
+              <span>
+                {p.visits} · ₹{p.revenue / 100}
+              </span>
+            </p>
+          ))}
+          {!byPro.length && <p className="text-[var(--muted)]">—</p>}
+        </div>
+        <div className="glass rounded-3xl p-6">
+          <p className="mb-3 text-sm text-[var(--muted)]">Bills</p>
+          {((data.bills || []) as { id: string; token: number; total_paise: number; pay_status: string; booking_id: string }[]).map(
+            (b) => (
+              <Link key={b.id} href={`/bill/${b.booking_id}`} className="flex justify-between py-2 text-sm">
+                <span>
+                  #{b.token} · {b.pay_status}
+                </span>
+                <span>₹{b.total_paise / 100}</span>
+              </Link>
+            )
+          )}
+        </div>
+        <div className="glass rounded-3xl p-6 text-center">
+          <p className="text-sm text-[var(--muted)]">QR</p>
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img
+            alt="QR"
+            className="mx-auto mt-3 rounded-2xl bg-white p-3"
+            width={200}
+            height={200}
+            src={`https://api.qrserver.com/v1/create-qr-code/?size=200x200&data=${encodeURIComponent(url)}`}
+          />
+          <p className="mt-3 text-xs text-[var(--muted)]">{url}</p>
+        </div>
       </div>
     </div>
   );

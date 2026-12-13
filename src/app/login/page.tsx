@@ -22,23 +22,25 @@ function LoginInner() {
       setMsg(j.error || "Fail");
       return;
     }
-    const next = q.get("next") || (j.role === "OWNER" ? "/owner" : j.role === "CUSTOMER" ? "/me" : "/staff");
+    const next =
+      q.get("next") || (j.role === "OWNER" ? "/owner" : j.role === "CUSTOMER" ? "/me" : "/staff");
     router.push(next);
   };
 
   return (
-    <div className="card3d mx-auto max-w-sm space-y-3 p-5">
-      <h1 className="text-xl font-semibold">Login</h1>
-      <input className="w-full rounded-xl border border-[var(--line)] p-3" placeholder="Mobile" value={phone} onChange={(e) => setPhone(e.target.value)} />
-      <input className="w-full rounded-xl border border-[var(--line)] p-3" type="password" placeholder="Password" value={password} onChange={(e) => setPassword(e.target.value)} />
-      {msg && <p className="text-[var(--bad)]">{msg}</p>}
-      <button className="btn w-full" onClick={go}>
-        Enter
-      </button>
-      <Link className="block text-sm underline" href="/register">
-        Register
-      </Link>
-      <p className="text-xs text-[var(--muted)]">9000000001 owner123 · 9000000002 staff123 · 9000000004 cust123</p>
+    <div className="glass mx-auto max-w-md rounded-[28px] p-8">
+      <h1 className="display text-5xl">Login</h1>
+      <div className="mt-6 space-y-3">
+        <input className="field" placeholder="Mobile" value={phone} onChange={(e) => setPhone(e.target.value)} />
+        <input className="field" type="password" placeholder="Password" value={password} onChange={(e) => setPassword(e.target.value)} />
+        {msg && <p className="text-[var(--bad)]">{msg}</p>}
+        <button className="btn w-full" onClick={go}>
+          Enter
+        </button>
+        <Link className="block text-center text-sm text-[var(--gold)]" href="/register">
+          Register
+        </Link>
+      </div>
     </div>
   );
 }

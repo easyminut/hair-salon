@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
+import Link from "next/link";
 
 export default function RegisterPage() {
   const router = useRouter();
@@ -25,15 +26,20 @@ export default function RegisterPage() {
   };
 
   return (
-    <div className="card3d mx-auto max-w-sm space-y-3 p-5">
-      <h1 className="text-xl font-semibold">Register</h1>
-      <input className="w-full rounded-xl border border-[var(--line)] p-3" placeholder="Name" value={name} onChange={(e) => setName(e.target.value)} />
-      <input className="w-full rounded-xl border border-[var(--line)] p-3" placeholder="Mobile" value={phone} onChange={(e) => setPhone(e.target.value)} />
-      <input className="w-full rounded-xl border border-[var(--line)] p-3" type="password" placeholder="Password" value={password} onChange={(e) => setPassword(e.target.value)} />
-      {msg && <p className="text-[var(--bad)]">{msg}</p>}
-      <button className="btn w-full" onClick={go}>
-        Create
-      </button>
+    <div className="glass mx-auto max-w-md rounded-[28px] p-8">
+      <h1 className="display text-5xl">Register</h1>
+      <div className="mt-6 space-y-3">
+        <input className="field" placeholder="Name" value={name} onChange={(e) => setName(e.target.value)} />
+        <input className="field" placeholder="Mobile" value={phone} onChange={(e) => setPhone(e.target.value)} />
+        <input className="field" type="password" placeholder="Password" value={password} onChange={(e) => setPassword(e.target.value)} />
+        {msg && <p className="text-[var(--bad)]">{msg}</p>}
+        <button className="btn w-full" onClick={go}>
+          Create
+        </button>
+        <Link className="block text-center text-sm text-[var(--gold)]" href="/login">
+          Login
+        </Link>
+      </div>
     </div>
   );
 }
