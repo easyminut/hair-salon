@@ -1,26 +1,98 @@
 @import "tailwindcss";
 
 :root {
-  --background: #ffffff;
-  --foreground: #171717;
+  --bg: #f4efe6;
+  --ink: #1c1410;
+  --muted: #6b5c52;
+  --card: #fffaf4;
+  --line: #e6d8c8;
+  --accent: #c45c26;
+  --ok: #2f7d4a;
+  --warn: #c4891a;
+  --bad: #b42318;
+  --info: #1d4e89;
+  --off: #8a8178;
 }
 
-@theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
-}
-
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
-}
-
+html,
 body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  background: var(--bg);
+  color: var(--ink);
+  font-family: "Segoe UI", system-ui, sans-serif;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+.scene {
+  perspective: 900px;
+}
+
+.floor {
+  transform: rotateX(58deg) rotateZ(-18deg);
+  transform-style: preserve-3d;
+  background:
+    radial-gradient(circle at 30% 20%, #fff 0, transparent 40%),
+    linear-gradient(135deg, #d9c4a8, #b8956e 50%, #8c6a4a);
+  border-radius: 24px;
+  box-shadow: 0 40px 80px rgba(40, 20, 10, 0.25);
+}
+
+.chair3d {
+  transform-style: preserve-3d;
+  transition: transform 0.2s ease;
+  box-shadow:
+    8px 14px 0 rgba(0, 0, 0, 0.12),
+    0 18px 30px rgba(0, 0, 0, 0.18);
+}
+
+.chair3d:hover {
+  transform: translateY(-6px) scale(1.04);
+}
+
+.card3d {
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  box-shadow:
+    0 1px 0 #fff inset,
+    0 12px 28px rgba(60, 30, 10, 0.08);
+}
+
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  padding: 0 16px;
+  border-radius: 12px;
+  font-weight: 600;
+  background: var(--ink);
+  color: #fff;
+  border: 0;
+}
+
+.btn.ghost {
+  background: transparent;
+  color: var(--ink);
+  border: 1px solid var(--line);
+}
+
+.pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .floor,
+  .chair3d {
+    transform: none;
+    transition: none;
+  }
 }
